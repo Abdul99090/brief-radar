@@ -1,0 +1,6 @@
+.venv/
+.openminion/
+__pycache__/
+*.pyc
+.DS_Store
+briefs/

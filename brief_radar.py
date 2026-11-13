@@ -1,0 +1,271 @@
+"""BriefRadar — a public-data research brief agent on the OpenMinion 0.1 SDK.
+
+Workflow (one repeatable run):
+  1. One `collect_research` tool call gathers live public stats for every
+     repo on the local watchlist (GitHub REST API, no token) plus the
+     current Hacker News top stories (public Firebase API). Granular
+     read tools stay available for follow-up questions.
+  2. The model synthesises a short markdown brief and saves it through a
+     ``dangerous`` write tool that is gated by an explicit approval callback.
+  5. A second turn in the SAME session asks a follow-up that can only be
+     answered from what the agent found in turn 1 (session continuity check).
+
+Run it:
+    python3.11 -m venv .venv && .venv/bin/pip install -r requirements.txt
+    ollama serve &  ollama pull qwen2.5:1.5b
+    export OPENMINION_HOME="$PWD"
+    .venv/bin/openminion setup --provider ollama --model qwen2.5:1.5b --no-chat
+    .venv/bin/python brief_radar.py
+
+No API keys are required: inference is a local Ollama model and every data
+source is a keyless public API.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+from openminion import Agent, ProviderError, tool
+
+ROOT = Path(__file__).resolve().parent
+BRIEFS_DIR = ROOT / "briefs"
+WATCHLIST_PATH = ROOT / "watchlist.txt"
+HTTP_HEADERS = {"User-Agent": "BriefRadar/0.1 (OpenMinion SDK demo)"}
+HTTP_TIMEOUT = 20
+
+
+# --------------------------------------------------------------------------
+# Plain helpers (kept separate from the @tool wrappers so they stay unit
+# testable without the runtime).
+# --------------------------------------------------------------------------
+
+def _get_json(url: str):
+    req = urllib.request.Request(url, headers=HTTP_HEADERS)
+    with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _read_watchlist() -> list[str]:
+    repos = []
+    for line in WATCHLIST_PATH.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            repos.append(line)
+    return repos
+
+
+def _fetch_github_repo(repo: str) -> dict:
+    data = _get_json(f"https://api.github.com/repos/{repo}")
+    return {
+        "repo": data.get("full_name", repo),
+        "description": data.get("description"),
+        "stars": data.get("stargazers_count"),
+        "forks": data.get("forks_count"),
+        "open_issues": data.get("open_issues_count"),
+        "language": data.get("language"),
+        "license": (data.get("license") or {}).get("spdx_id"),
+        "pushed_at": data.get("pushed_at"),
+        "html_url": data.get("html_url"),
+    }
+
+
+def _fetch_hackernews_top(limit: int = 5) -> list[dict]:
+    ids = _get_json("https://hacker-news.firebaseio.com/v0/topstories.json")
+    stories = []
+    for story_id in ids[: max(1, min(limit, 10))]:
+        item = _get_json(
+            f"https://hacker-news.firebaseio.com/v0/item/{story_id}.json"
+        )
+        stories.append(
+            {
+                "title": item.get("title"),
+                "score": item.get("score"),
+                "by": item.get("by"),
+                "url": item.get("url"),
+            }
+        )
+    return stories
+
+
+def _collect_research(limit: int = 5) -> dict:
+    """One-shot gather: watchlist stats + HN top stories in a single call.
+
+    Exists because every extra LLM round trip re-sends a multi-thousand
+    token prompt; on CPU-only inference that is the dominant cost, so the
+    hot path batches the reads into one tool call. The granular tools stay
+    available for follow-up questions.
+    """
+    repos = []
+    for repo in _read_watchlist():
+        try:
+            repos.append(_fetch_github_repo(repo))
+        except (urllib.error.URLError, KeyError, ValueError) as exc:
+            repos.append({"repo": repo, "error": str(exc)})
+    try:
+        hn = _fetch_hackernews_top(limit)
+    except (urllib.error.URLError, KeyError, ValueError) as exc:
+        hn = [{"error": str(exc)}]
+    return {"repos": repos, "hackernews_top": hn}
+
+
+def _save_brief(filename: str, content: str) -> Path:
+    name = Path(filename).name  # strip any directories the model invents
+    if not re.fullmatch(r"[A-Za-z0-9._-]+\.md", name):
+        raise ValueError(f"refusing unsafe brief filename: {filename!r}")
+    BRIEFS_DIR.mkdir(exist_ok=True)
+    path = BRIEFS_DIR / name
+    path.write_text(content, encoding="utf-8")
+    return path
+
+
+# --------------------------------------------------------------------------
+# OpenMinion tools. Read-only tools are marked idempotent + READ_ONLY scope;
+# the write tool is marked dangerous and only runs after approval.
+# --------------------------------------------------------------------------
+
+@tool(min_scope="READ_ONLY", idempotent=True)
+def read_watchlist() -> str:
+    """Return the GitHub repositories on the local watchlist, one per line."""
+    repos = _read_watchlist()
+    return "\n".join(repos) if repos else "(watchlist is empty)"
+
+
+@tool(min_scope="READ_ONLY", idempotent=True)
+def fetch_github_repo(repo: str) -> str:
+    """Fetch live public stats (stars, forks, issues, last push) for one
+    GitHub repository given as 'owner/name'."""
+    try:
+        return json.dumps(_fetch_github_repo(repo.strip()))
+    except (urllib.error.URLError, KeyError, ValueError) as exc:
+        return f"error fetching {repo}: {exc}"
+
+
+@tool(min_scope="READ_ONLY", idempotent=True)
+def fetch_hackernews_top(limit: int = 5) -> str:
+    """Fetch the current top Hacker News stories (title, score, author)."""
+    try:
+        return json.dumps(_fetch_hackernews_top(limit))
+    except (urllib.error.URLError, KeyError, ValueError) as exc:
+        return f"error fetching hacker news: {exc}"
+
+
+@tool(min_scope="READ_ONLY", idempotent=True)
+def collect_research() -> str:
+    """Collect everything for today's brief in ONE call: live stats for
+    every watchlist repository plus the current Hacker News top stories.
+    Prefer this over the individual fetch tools for the main workflow."""
+    return json.dumps(_collect_research())
+
+
+@tool(dangerous=True)
+def save_brief(filename: str, content: str) -> str:
+    """Save a markdown brief under briefs/. Only plain .md filenames are
+    accepted; the write happens only after human/policy approval."""
+    path = _save_brief(filename, content)
+    return f"saved {path.name} ({path.stat().st_size} bytes)"
+
+
+# --------------------------------------------------------------------------
+# Approval policy for the demo: approve the brief write, deny everything
+# else dangerous, and log every decision so the run transcript shows the
+# permission gate firing.
+# --------------------------------------------------------------------------
+
+def approval_callback(tool_name: str, args: dict, approval_id: str) -> bool:
+    approved = tool_name == "save_brief"
+    print(
+        f"  [approval] tool={tool_name} id={approval_id} "
+        f"-> {'APPROVED' if approved else 'DENIED'}"
+    )
+    return approved
+
+
+INSTRUCTIONS = (
+    "You are BriefRadar, a research assistant. Use the tools to gather facts; "
+    "never invent numbers. Workflow: (1) call collect_research ONCE to get "
+    "repository stats and Hacker News stories, (2) write a short markdown "
+    "brief with a 'Repositories' table (repo, stars, forks, open issues, "
+    "last push) and a 'Hacker News' bullet list, (3) save_brief it as "
+    "'latest.md', (4) reply with a 3-sentence summary of what you saved. "
+    "Use the individual fetch tools only if a follow-up question needs "
+    "fresher data for one specific repository."
+)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--session",
+        default=None,
+        help="Session id (default: brief-radar-<UTC timestamp>)",
+    )
+    parser.add_argument(
+        "--model-choice",
+        action="store_true",
+        help="Do not force the first tool call; let the model decide.",
+    )
+    args = parser.parse_args()
+
+    session_id = args.session or "brief-radar-" + datetime.now(
+        timezone.utc
+    ).strftime("%Y%m%d-%H%M%S")
+    forced = [] if args.model_choice else ["collect_research"]
+
+    print(f"[BriefRadar] session={session_id}")
+    try:
+        with Agent(
+            instructions=INSTRUCTIONS,
+            tools=[
+                collect_research,
+                read_watchlist,
+                fetch_github_repo,
+                fetch_hackernews_top,
+                save_brief,
+            ],
+            forced_tools=forced,
+            session_id=session_id,
+        ) as agent:
+            print("[turn 1] research + write the brief")
+            result = agent.run(
+                "Produce today's research brief from the watchlist and the "
+                "current Hacker News top stories, and save it.",
+                approval_callback=approval_callback,
+            )
+            print(result.text)
+            print(
+                f"[turn 1] run_state={result.run_state} "
+                f"session={result.session_id} stats={result.stats}"
+            )
+
+            print("[turn 2] follow-up inside the same session")
+            result2 = agent.run(
+                "From the brief you just made: which repository had the most "
+                "stars, and how many? Answer in one sentence.",
+                approval_callback=approval_callback,
+            )
+            print(result2.text)
+            print(
+                f"[turn 2] run_state={result2.run_state} "
+                f"session={result2.session_id} stats={result2.stats}"
+            )
+    except ProviderError as exc:
+        print(f"provider failed: {exc.code}: {exc.message}")
+        return 1
+
+    brief = BRIEFS_DIR / "latest.md"
+    if brief.exists():
+        print(f"[done] brief on disk: {brief} ({brief.stat().st_size} bytes)")
+        return 0
+    print("[done] WARNING: briefs/latest.md was not created")
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
