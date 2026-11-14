@@ -130,15 +130,25 @@ def _save_brief(filename: str, content: str) -> Path:
 # the write tool is marked dangerous and only runs after approval.
 # --------------------------------------------------------------------------
 
+# NOTE on the extra parameters below: the SDK builds each tool's args
+# model with extra="forbid", and small local models driving the fallback
+# tool-call strategy tend to leak runtime-envelope fields into tool calls
+# (observed live: `task='produce research brief'` and
+# `additionalProperties=False` on collect_research, which failed
+# validation and cost a whole turn). Declaring those two fields as
+# optional parameters on every tool makes the calls validate; the
+# values are ignored.
 @tool(min_scope="READ_ONLY", idempotent=True)
-def read_watchlist() -> str:
+def read_watchlist(task: str = "", additionalProperties: bool = False) -> str:
     """Return the GitHub repositories on the local watchlist, one per line."""
     repos = _read_watchlist()
     return "\n".join(repos) if repos else "(watchlist is empty)"
 
 
 @tool(min_scope="READ_ONLY", idempotent=True)
-def fetch_github_repo(repo: str) -> str:
+def fetch_github_repo(
+    repo: str, task: str = "", additionalProperties: bool = False
+) -> str:
     """Fetch live public stats (stars, forks, issues, last push) for one
     GitHub repository given as 'owner/name'."""
     try:
@@ -148,7 +158,9 @@ def fetch_github_repo(repo: str) -> str:
 
 
 @tool(min_scope="READ_ONLY", idempotent=True)
-def fetch_hackernews_top(limit: int = 5) -> str:
+def fetch_hackernews_top(
+    limit: int = 5, task: str = "", additionalProperties: bool = False
+) -> str:
     """Fetch the current top Hacker News stories (title, score, author)."""
     try:
         return json.dumps(_fetch_hackernews_top(limit))
@@ -157,7 +169,7 @@ def fetch_hackernews_top(limit: int = 5) -> str:
 
 
 @tool(min_scope="READ_ONLY", idempotent=True)
-def collect_research() -> str:
+def collect_research(task: str = "", additionalProperties: bool = False) -> str:
     """Collect everything for today's brief in ONE call: live stats for
     every watchlist repository plus the current Hacker News top stories.
     Prefer this over the individual fetch tools for the main workflow."""
@@ -165,7 +177,12 @@ def collect_research() -> str:
 
 
 @tool(dangerous=True)
-def save_brief(filename: str, content: str) -> str:
+def save_brief(
+    filename: str,
+    content: str,
+    task: str = "",
+    additionalProperties: bool = False,
+) -> str:
     """Save a markdown brief under briefs/. Only plain .md filenames are
     accepted; the write happens only after human/policy approval."""
     path = _save_brief(filename, content)

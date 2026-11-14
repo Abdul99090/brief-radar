@@ -68,6 +68,29 @@ class CollectResearchTests(unittest.TestCase):
             brief_radar._fetch_hackernews_top = orig_hn
 
 
+class ToolArgsToleranceTests(unittest.TestCase):
+    """Regression: the SDK's args models are extra='forbid', and small
+    local models leak envelope fields (task / additionalProperties) into
+    tool calls. Every tool must declare them as optional parameters."""
+
+    def test_junk_envelope_args_validate(self):
+        from openminion.tools.decorator import _build_args_model
+
+        junk = {"task": "produce research brief", "additionalProperties": False}
+        cases = {
+            "read_watchlist": {},
+            "fetch_github_repo": {"repo": "ollama/ollama"},
+            "fetch_hackernews_top": {},
+            "collect_research": {},
+            "save_brief": {"filename": "latest.md", "content": "# x"},
+        }
+        for name, required in cases.items():
+            fn = getattr(brief_radar, name)
+            raw = getattr(fn, "func", None) or getattr(fn, "__wrapped__", None) or fn
+            model = _build_args_model(raw, name + "Args")
+            model.model_validate({**required, **junk})  # must not raise
+
+
 class ApprovalPolicyTests(unittest.TestCase):
     def test_only_save_brief_is_approved(self):
         self.assertTrue(
