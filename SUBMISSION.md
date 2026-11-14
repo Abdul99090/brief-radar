@@ -1,5 +1,6 @@
 # Cortensor Hackathon #5 — Submission
 
+**PR title:** BriefRadar — OpenMinion 0.1 research-brief agent (Cortensor Hackathon #5)
 **Project:** BriefRadar — a public-data research brief agent on the OpenMinion 0.1 Python SDK
 **Builder:** bejo (solo) · GitHub [@Abdul99090](https://github.com/Abdul99090) · contact kemzie797b@gmail.com
 **Repository:** https://github.com/Abdul99090/brief-radar
@@ -30,11 +31,17 @@ Zero API keys: local Ollama inference + keyless public APIs.
 ## Submission channel status
 
 The DoraHacks page says submissions go in as a PR to a dedicated
-Hackathon #5 repository whose URL "will be added before kickoff". As of
-14 Nov 2026 that URL is not published on the DoraHacks page, the Eventbrite
-page, or either GitHub org (`cortensor`, `openminion`) — this file is the
-PR body, ready to paste the moment the target repository is announced
-(expected via the Cortensor Discord / a DoraHacks page update). A
-DoraHacks BUIDL entry linking this repository is the remaining manual
-step (done from the registered account in a browser); everything it
-needs — repo, working example, demo video, notes — is in this repo.
+Hackathon #5 repository whose URL "will be added before kickoff". That
+URL is still unpublished — re-verified 15 Nov 2026: the official docs
+page (docs.cortensor.network/community-and-ecosystem/hackathon/hackathon-5,
+fresh crawl) still shows the placeholder text, and no new repository
+has been created in either GitHub org (`cortensor`, `openminion`). An
+OpenMinion maintainer confirmed the channel on
+[openminion/openminion#375](https://github.com/openminion/openminion/pull/375)
+(24 Oct 2026): application PRs to `openminion/openminion` are NOT the
+submission channel; the confirmed destination will be announced in the
+Cortensor Discord. This file is the PR body, ready to paste the moment
+the target repository is announced. A DoraHacks BUIDL entry linking
+this repository is the other remaining step (done from the registered
+account in a browser); everything it needs — repo, working example,
+demo video, notes — is in this repo.
