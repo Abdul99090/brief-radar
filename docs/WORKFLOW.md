@@ -26,8 +26,9 @@ with Agent(
 ) as agent:
     result  = agent.run("Produce today's research brief ...",
                         approval_callback=approval_callback)
-    result2 = agent.run("From the brief you just made: which repository "
-                        "had the most stars ...?",
+    result2 = agent.run("Now verify one number from the brief with "
+                        "fresh data: use fetch_github_repo on "
+                        "'ollama/ollama' ...",
                         approval_callback=approval_callback)
 ```
 
@@ -35,15 +36,23 @@ with Agent(
   the first provider request carries a real tool call, following the pattern
   of the official `examples/sdk/tool_agent.py`. `collect_research` returns
   all watchlist stats + HN stories in one result, so the model only needs
-  one more call — `save_brief` with the composed markdown — before its
-  summary reply. The granular fetch tools exist for turn-2-style follow-ups.
-  Before the write executes, the runtime asks `approval_callback`; the demo
-  policy approves `save_brief` and denies anything else, and every decision
-  is printed into the transcript.
-- **Turn 2 (memory check).** Same `Agent`, same `session_id`. The question
-  ("which repository had the most stars, and how many?") is only answerable
-  from turn 1's tool results, so a correct answer demonstrates that the
-  session retained the earlier context.
+  one more call — `save_brief` — before its summary reply. `save_brief`
+  renders the brief from the collected data tool-side (measured reason:
+  a 1.5B model asked to author the whole markdown as a tool argument
+  instead *claims* it saved a brief it never wrote — see
+  `WHAT_WE_LEARNED.md` §5) and returns the full text. Before the write
+  executes, the runtime asks `approval_callback`; the demo policy approves
+  `save_brief` and denies anything else, and every decision is printed
+  into the transcript.
+- **Turn 2 (verification).** A second `Agent` handle on the **same**
+  session, constructed with `forced_tools=["fetch_github_repo"]`. The
+  model re-fetches `ollama/ollama` live and compares its star count
+  against the brief — a follow-up grounded in a fresh tool call rather
+  than in (summarised) session memory, which we measured to be
+  unreliable at this model size. The forced tool matters: unforced, the
+  1.5B model narrates the fetch ("I will start by fetching…") and the
+  turn closes without executing it. Two handles, one session id — the
+  conversation (and the brief's numbers) carry over.
 
 ## Configuration
 

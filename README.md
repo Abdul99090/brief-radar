@@ -4,11 +4,12 @@ A small, working research-brief agent built with the **OpenMinion 0.1 Python
 SDK** for [Cortensor Hackathon #5](https://dorahacks.io/hackathon/2418/detail).
 
 BriefRadar watches a short list of GitHub repositories, pulls their live
-public stats plus the current Hacker News top stories, and has a local model
-synthesise a one-page markdown brief that is saved to disk through an
-approval-gated write tool. A second turn in the same session asks a follow-up
-question that can only be answered from the brief the agent just produced —
-a built-in session-continuity check.
+public stats plus the current Hacker News top stories, and saves a one-page
+markdown brief to disk through an approval-gated write tool. The brief is
+rendered by the tool from the collected data — deliberately, so no number
+in it is model-generated (the measured reason is in
+`docs/WHAT_WE_LEARNED.md` §5). A second turn in the same session verifies
+one number from the brief against fresh data.
 
 Everything runs **locally with zero API keys**: inference is an Ollama model
 on your own machine and every data source is a keyless public API.
@@ -49,13 +50,16 @@ in [`examples/sample-brief.md`](examples/sample-brief.md).
    News top stories. Batching matters: every extra LLM round trip re-sends
    a multi-thousand-token prompt, which is the dominant cost on CPU-only
    inference (measured — see `docs/WHAT_WE_LEARNED.md`).
-2. The model writes a markdown brief (repo table + HN list) and calls
-   `save_brief` — a `dangerous` tool. The run's `approval_callback` logs the
-   request and approves only `save_brief`; anything else dangerous is denied.
-3. Turn 2 reuses the same `session_id` and asks which repo had the most
-   stars — answerable only if the session retained turn 1's tool results.
+2. The model calls `save_brief` — a `dangerous` tool. The run's
+   `approval_callback` logs the request and approves only `save_brief`;
+   anything else dangerous is denied. The tool renders the brief from the
+   collected data and returns its full text.
+3. Turn 2 reuses the same `session_id` and verifies one number from the
+   brief with a fresh `fetch_github_repo` call — forced through a second
+   `Agent` handle on the same session (`forced_tools=["fetch_github_repo"]`),
+   because unforced the model narrates the fetch instead of executing it.
    The granular tools (`read_watchlist`, `fetch_github_repo`,
-   `fetch_hackernews_top`) remain available for follow-up questions.
+   `fetch_hackernews_top`) stay available throughout.
 
 Edit `watchlist.txt` to watch your own repos; the workflow is unchanged.
 
@@ -65,10 +69,12 @@ Edit `watchlist.txt` to watch your own repos; the workflow is unchanged.
 .venv/bin/python -m unittest test_brief_radar -v
 ```
 
-Six offline unit tests cover watchlist parsing, the brief writer's path
+Nine offline unit tests cover watchlist parsing, the brief writer's path
 safety (directory traversal is stripped, non-markdown filenames rejected),
-the batched collector's error isolation, and the approval policy. They need
-no network and no model.
+the batched collector's error isolation, the deterministic brief renderer,
+the approval policy, and a regression test for the SDK's `extra="forbid"`
+args models (small models leak envelope fields into tool calls — see
+`docs/WHAT_WE_LEARNED.md` §4). They need no network and no model.
 
 ## OpenMinion building blocks used
 
@@ -76,9 +82,9 @@ no network and no model.
 | --- | --- |
 | Agent execution | `Agent(...)` context manager + two `agent.run(...)` turns |
 | Tools | One batched `@tool` collector + three granular `@tool(min_scope="READ_ONLY", idempotent=True)` tools + one `@tool(dangerous=True)` write tool |
-| `forced_tools` | First turn forces `collect_research` so the run has a verifiable first tool call |
+| `forced_tools` | Turn 1 forces `collect_research` so the run has a verifiable first tool call; the turn-2 verifier handle forces `fetch_github_repo` |
 | Permissions | `approval_callback` on `run()` gates the dangerous write; policy = approve `save_brief` only |
-| Sessions | Both turns share one `session_id` (`brief-radar-<UTC timestamp>`); turn 2 tests continuity |
+| Sessions | Both turns share one `session_id`; the id can be pinned (`--session`) so a restarted process resumes the same conversation |
 | Models / providers | Ollama provider preset (`openminion setup --provider ollama`), local `qwen2.5:1.5b` |
 | Diagnostics | `AgentRunResult.run_state` / `.stats` / `.session_id` printed after each turn; `openminion doctor` for setup health |
 | Errors | `ProviderError` caught and reported with its code/message |
@@ -95,8 +101,11 @@ a terminal recording of the full two-turn run, ~2 minutes.
 ## Environment notes (honest constraints)
 
 - Developed and recorded on a small cloud VM (1.5 vCPU, 6 GB RAM, no GPU).
-  A 1.5B local model is slow but completes the workflow reliably; a larger
-  model produces a noticeably better brief.
+  On this hardware the successful recorded run took ~27 minutes for
+  turn 1 (10 LLM calls — a turn is much more than one call) and ~4
+  minutes for turn 2; on a normal dev machine with a warm model it is
+  far quicker. A 1.5B model is the smallest we found that drives the
+  multi-step workflow reliably (0.5B loops — measured, see the notes).
 - In this sandbox, `ollama pull` could not traverse the egress proxy
   (TLS handshake error), so the model was imported from the official
   Qwen GGUF on Hugging Face with `ollama create`. On a normal machine

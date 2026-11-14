@@ -14,7 +14,7 @@ export OPENMINION_HOME="$PWD"
 export NO_PROXY=127.0.0.1,localhost
 export no_proxy=127.0.0.1,localhost
 
-SESSION="brief-radar-20261114-0330"
+SESSION="brief-radar-20261114-0400"
 LOG="examples/sample-run.txt"
 DONE_MARK="examples/.run-complete"
 

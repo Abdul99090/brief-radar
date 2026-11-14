@@ -316,13 +316,29 @@ def main() -> int:
             )
 
             print("[turn 2] follow-up inside the same session")
-            result2 = agent.run(
-                "Now verify one number from the brief with fresh data: use "
-                "fetch_github_repo on 'ollama/ollama' and report its current "
-                "star count, and whether that is higher or lower than the "
-                "count in the brief you saved.",
-                approval_callback=approval_callback,
-            )
+            # Turn 2 runs through a second Agent handle on the SAME
+            # session, with the verification tool forced: measured live,
+            # the 1.5B model otherwise *narrates* the fetch ("I will start
+            # by fetching...") and the turn closes without executing it.
+            with Agent(
+                instructions=INSTRUCTIONS,
+                tools=[
+                    collect_research,
+                    read_watchlist,
+                    fetch_github_repo,
+                    fetch_hackernews_top,
+                    save_brief,
+                ],
+                forced_tools=["fetch_github_repo"],
+                session_id=session_id,
+            ) as verifier:
+                result2 = verifier.run(
+                    "Verify one number from the brief you saved with fresh "
+                    "data: fetch the current stats for 'ollama/ollama' and "
+                    "state its current star count, the star count recorded "
+                    "in the brief, and whether they match.",
+                    approval_callback=approval_callback,
+                )
             print(result2.text)
             print(
                 f"[turn 2] run_state={result2.run_state} "
