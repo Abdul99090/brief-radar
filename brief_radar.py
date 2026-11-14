@@ -112,7 +112,44 @@ def _collect_research(limit: int = 5) -> dict:
         hn = _fetch_hackernews_top(limit)
     except (urllib.error.URLError, KeyError, ValueError) as exc:
         hn = [{"error": str(exc)}]
-    return {"repos": repos, "hackernews_top": hn}
+    data = {"repos": repos, "hackernews_top": hn}
+    global _LAST_COLLECT
+    _LAST_COLLECT = data
+    return data
+
+
+_LAST_COLLECT: dict | None = None
+
+
+def _render_brief(data: dict) -> str:
+    """Render the markdown brief from collected data, deterministically.
+
+    The brief is rendered by the tool, not written freehand by the model:
+    measured live, a 1.5B local model collects the data correctly and
+    then *claims* it saved a brief it never wrote (and hallucinates the
+    summary numbers). Rendering tool-side means every number in the
+    brief comes from the API responses, never from the model.
+    """
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    lines = [f"# BriefRadar brief — {now}", "", "## Repositories", ""]
+    lines.append("| Repository | Stars | Forks | Open issues | Language | Last push |")
+    lines.append("|---|---|---|---|---|---|")
+    for r in data.get("repos", []):
+        if "error" in r:
+            lines.append(f"| {r.get('repo', '?')} | _error: {r['error']}_ | | | | |")
+        else:
+            lines.append(
+                f"| {r['repo']} | {r['stars']} | {r['forks']} | "
+                f"{r['open_issues']} | {r['language']} | {r['pushed_at']} |"
+            )
+    lines += ["", "## Hacker News top stories", ""]
+    for s in data.get("hackernews_top", []):
+        if "error" in s:
+            lines.append(f"- _error: {s['error']}_")
+        else:
+            lines.append(f"- [{s['title']}]({s['url']}) — {s['score']} pts by {s['by']}")
+    lines.append("")
+    return "\n".join(lines)
 
 
 def _save_brief(filename: str, content: str) -> Path:
@@ -178,15 +215,22 @@ def collect_research(task: str = "", additionalProperties: bool = False) -> str:
 
 @tool(dangerous=True)
 def save_brief(
-    filename: str,
-    content: str,
+    filename: str = "latest.md",
     task: str = "",
     additionalProperties: bool = False,
 ) -> str:
-    """Save a markdown brief under briefs/. Only plain .md filenames are
-    accepted; the write happens only after human/policy approval."""
+    """Save today's brief under briefs/. The brief is rendered from the
+    data collected by collect_research in this session (call that first).
+    Only plain .md filenames are accepted; the write happens only after
+    human/policy approval. Returns the full brief text."""
+    if _LAST_COLLECT is None:
+        return (
+            "error: no research collected yet in this session - "
+            "call collect_research first, then save_brief."
+        )
+    content = _render_brief(_LAST_COLLECT)
     path = _save_brief(filename, content)
-    return f"saved {path.name} ({path.stat().st_size} bytes)"
+    return f"saved {path.name} ({path.stat().st_size} bytes):\n\n{content}"
 
 
 # --------------------------------------------------------------------------
@@ -207,13 +251,11 @@ def approval_callback(tool_name: str, args: dict, approval_id: str) -> bool:
 INSTRUCTIONS = (
     "You are BriefRadar, a research assistant. Use the tools to gather facts; "
     "never invent numbers. Workflow: (1) call collect_research ONCE to get "
-    "repository stats and Hacker News stories, (2) write a short markdown "
-    "brief with a 'Repositories' table (repo, stars, forks, open issues, "
-    "last push) and a 'Hacker News' bullet list - keep the whole brief "
-    "under 30 lines, (3) save_brief it as "
-    "'latest.md', (4) reply with a 3-sentence summary of what you saved. "
-    "Use the individual fetch tools only if a follow-up question needs "
-    "fresher data for one specific repository."
+    "repository stats and Hacker News stories, (2) call save_brief with "
+    "filename 'latest.md' - the tool renders and saves the brief from the "
+    "collected data and returns its full text, (3) reply with a 3-sentence "
+    "summary of the brief you saved. Use the individual fetch tools only "
+    "if a follow-up question needs fresher data for one specific repository."
 )
 
 

@@ -82,13 +82,45 @@ class ToolArgsToleranceTests(unittest.TestCase):
             "fetch_github_repo": {"repo": "ollama/ollama"},
             "fetch_hackernews_top": {},
             "collect_research": {},
-            "save_brief": {"filename": "latest.md", "content": "# x"},
+            "save_brief": {"filename": "latest.md"},
         }
         for name, required in cases.items():
             fn = getattr(brief_radar, name)
             raw = getattr(fn, "func", None) or getattr(fn, "__wrapped__", None) or fn
             model = _build_args_model(raw, name + "Args")
             model.model_validate({**required, **junk})  # must not raise
+
+
+class RenderBriefTests(unittest.TestCase):
+    DATA = {
+        "repos": [
+            {
+                "repo": "ollama/ollama", "stars": 150000, "forks": 20000,
+                "open_issues": 900, "language": "Go",
+                "pushed_at": "2026-11-14", "description": "", "license": "MIT",
+            },
+            {"repo": "x/y", "error": "boom"},
+        ],
+        "hackernews_top": [
+            {"title": "T", "score": 42, "by": "pg", "url": "https://e.x"}
+        ],
+    }
+
+    def test_render_contains_real_numbers(self):
+        md = brief_radar._render_brief(self.DATA)
+        self.assertIn("| ollama/ollama | 150000 |", md)
+        self.assertIn("_error: boom_", md)
+        self.assertIn("[T](https://e.x) — 42 pts by pg", md)
+
+    def test_save_requires_collect_first(self):
+        orig = brief_radar._LAST_COLLECT
+        try:
+            brief_radar._LAST_COLLECT = None
+            fn = brief_radar.save_brief
+            raw = getattr(fn, "func", None) or getattr(fn, "__wrapped__", None) or fn
+            self.assertIn("collect_research first", raw())
+        finally:
+            brief_radar._LAST_COLLECT = orig
 
 
 class ApprovalPolicyTests(unittest.TestCase):
