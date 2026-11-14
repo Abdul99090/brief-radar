@@ -38,7 +38,7 @@ ROOT = Path(__file__).resolve().parent
 BRIEFS_DIR = ROOT / "briefs"
 WATCHLIST_PATH = ROOT / "watchlist.txt"
 HTTP_HEADERS = {"User-Agent": "BriefRadar/0.1 (OpenMinion SDK demo)"}
-HTTP_TIMEOUT = 20
+HTTP_TIMEOUT = 45  # seconds per request; the sandbox egress proxy is slow
 
 
 # --------------------------------------------------------------------------
