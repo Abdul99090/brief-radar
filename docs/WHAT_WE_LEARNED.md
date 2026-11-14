@@ -87,6 +87,18 @@ Measured capability ladder on this hardware:
   the star count…") and the turn closed with `tool_calls: 0`. Final
   pattern: a second `Agent` handle on the same session with
   `forced_tools=["fetch_github_repo"]`.
+- **…and sometimes the model does not act at all.** In a later run
+  (session `...0400`), *both* turns returned `run_state=completed`
+  with `tool_calls: 0`: turn 1 narrated its plan ("we will call the
+  `collect_research` tool…") and turn 2 delegated the fetch back to
+  the operator ("Please fetch the data from GitHub"). `forced_tools`
+  constrains requests once the tool phase is entered; it cannot force
+  a turn to enter it. **Operational lesson: never trust
+  `run_state=completed` — assert the side effects** (`stats.tool_calls
+  ≥ 1`, the artifact file actually rewritten). Our first runner script
+  accepted the 0400 run as "done" because a stale brief from the
+  previous run was still on disk; the script now checks the brief's
+  mtime and the turn stats before declaring completion.
 
 ## 6. One "turn" is many LLM calls — budget for it
 

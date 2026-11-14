@@ -34,5 +34,7 @@ Hackathon #5 repository whose URL "will be added before kickoff". As of
 14 Nov 2026 that URL is not published on the DoraHacks page, the Eventbrite
 page, or either GitHub org (`cortensor`, `openminion`) — this file is the
 PR body, ready to paste the moment the target repository is announced
-(expected via the Cortensor Discord / a DoraHacks page update). The
-DoraHacks BUIDL submission on the hackathon page links this repository.
+(expected via the Cortensor Discord / a DoraHacks page update). A
+DoraHacks BUIDL entry linking this repository is the remaining manual
+step (done from the registered account in a browser); everything it
+needs — repo, working example, demo video, notes — is in this repo.

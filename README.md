@@ -101,11 +101,18 @@ a terminal recording of the full two-turn run, ~2 minutes.
 ## Environment notes (honest constraints)
 
 - Developed and recorded on a small cloud VM (1.5 vCPU, 6 GB RAM, no GPU).
-  On this hardware the successful recorded run took ~27 minutes for
-  turn 1 (10 LLM calls — a turn is much more than one call) and ~4
-  minutes for turn 2; on a normal dev machine with a warm model it is
-  far quicker. A 1.5B model is the smallest we found that drives the
-  multi-step workflow reliably (0.5B loops — measured, see the notes).
+  On this hardware the recorded run (session `...0330`, the transcript
+  in `examples/`) took ~68 minutes for turn 1 (20 LLM calls — a turn
+  is much more than one call) under heavy multi-tenant contention,
+  and ~3.5 minutes for turn 2; a quieter earlier run did turn 1 in
+  ~27 minutes (10 calls). On a normal dev machine with a warm model
+  it is far quicker. A 1.5B model is the smallest we found that drives
+  the multi-step workflow at all (0.5B loops — measured), and even it
+  is bimodal: some turns complete with zero tool calls, pure
+  narration. The sample transcript's turn 2 shows exactly that; the
+  code carries the forced-tool verifier pattern as the mitigation,
+  and `docs/WHAT_WE_LEARNED.md` §5 documents all three failure modes
+  honestly.
 - In this sandbox, `ollama pull` could not traverse the egress proxy
   (TLS handshake error), so the model was imported from the official
   Qwen GGUF on Hugging Face with `ollama create`. On a normal machine

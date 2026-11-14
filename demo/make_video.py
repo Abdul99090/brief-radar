@@ -89,7 +89,17 @@ def main():
     t_lines = wrap_lines(transcript)
     b_lines = wrap_lines(brief)
 
-    frames = []  # (image, seconds)
+    # Stream frames straight to disk: holding ~1,400 frames in RAM gets
+    # this renderer OOM-killed on small VMs (measured).
+    tmp = ROOT / "demo" / "_frames"
+    tmp.mkdir(parents=True, exist_ok=True)
+    state = {"idx": 0}
+
+    def push(img, secs):
+        count = max(1, int(round(secs * FPS)))
+        for _ in range(count):
+            img.save(tmp / f"f{state['idx']:05d}.png")
+            state["idx"] += 1
 
     title = card(
         "BriefRadar — OpenMinion 0.1 SDK agent",
@@ -102,7 +112,7 @@ def main():
             "on this hardware (see README for measured timings).",
         ],
     )
-    frames.append((title, 5))
+    push(title, 5)
 
     # Terminal playback: reveal the transcript progressively.
     total_t = 105.0
@@ -114,7 +124,7 @@ def main():
             t_lines[:shown],
             "$ .venv/bin/python brief_radar.py   (real output, accelerated playback)",
         )
-        frames.append((img, 1 / FPS))
+        push(img, 1 / FPS)
 
     if b_lines:
         mid = card(
@@ -122,14 +132,14 @@ def main():
             ["briefs/latest.md — written via the approval-gated save_brief tool:"],
             accent=GREEN,
         )
-        frames.append((mid, 3))
+        push(mid, 3)
         total_b = 25.0
         nb = max(1, int(total_b * FPS))
         for i in range(nb + 1):
             frac = i / nb
             shown = max(1, int(len(b_lines) * frac))
             img = term_frame(b_lines[:shown], "briefs/latest.md")
-            frames.append((img, 1 / FPS))
+            push(img, 1 / FPS)
 
     end = card(
         "BriefRadar",
@@ -141,17 +151,9 @@ def main():
         ],
         accent=GREEN,
     )
-    frames.append((end, 5))
+    push(end, 5)
 
-    # Expand to frame sequence and encode.
-    tmp = ROOT / "demo" / "_frames"
-    tmp.mkdir(parents=True, exist_ok=True)
-    idx = 0
-    for img, secs in frames:
-        count = max(1, int(round(secs * FPS)))
-        for _ in range(count):
-            img.save(tmp / f"f{idx:05d}.png")
-            idx += 1
+    idx = state["idx"]
     dur = idx / FPS
     print(f"frames={idx} duration={dur:.1f}s")
     OUT.parent.mkdir(parents=True, exist_ok=True)
