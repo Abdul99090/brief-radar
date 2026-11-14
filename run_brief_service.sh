@@ -14,7 +14,7 @@ export OPENMINION_HOME="$PWD"
 export NO_PROXY=127.0.0.1,localhost
 export no_proxy=127.0.0.1,localhost
 
-SESSION="brief-radar-20261114-0130"
+SESSION="brief-radar-20261114-0200"
 LOG="examples/sample-run.txt"
 DONE_MARK="examples/.run-complete"
 
@@ -34,7 +34,7 @@ if ! curl -s -m 3 http://127.0.0.1:11434/api/version >/dev/null; then
   done
 fi
 curl -s -m 300 http://127.0.0.1:11434/api/generate \
-  -d '{"model":"qwen2.5:0.5b","prompt":"warm","stream":false,"keep_alive":"120m","options":{"num_predict":1}}' \
+  -d '{"model":"qwen2.5:1.5b","prompt":"warm","stream":false,"keep_alive":"120m","options":{"num_predict":1}}' \
   -o /dev/null || true
 
 echo "RESUME $(date -u '+%F %T UTC') session=$SESSION" >> "$LOG"
