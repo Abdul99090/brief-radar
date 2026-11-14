@@ -5,10 +5,12 @@ Workflow (one repeatable run):
      repo on the local watchlist (GitHub REST API, no token) plus the
      current Hacker News top stories (public Firebase API). Granular
      read tools stay available for follow-up questions.
-  2. The model synthesises a short markdown brief and saves it through a
-     ``dangerous`` write tool that is gated by an explicit approval callback.
-  5. A second turn in the SAME session asks a follow-up that can only be
-     answered from what the agent found in turn 1 (session continuity check).
+  2. The model calls the ``dangerous`` write tool ``save_brief``, gated by
+     an explicit approval callback; the tool renders the markdown brief
+     from the collected data (so no number in it is model-generated) and
+     returns the full text.
+  3. A second turn in the SAME session verifies one number from the brief
+     against fresh data via the granular ``fetch_github_repo`` tool.
 
 Run it:
     python3.11 -m venv .venv && .venv/bin/pip install -r requirements.txt
@@ -47,9 +49,18 @@ HTTP_TIMEOUT = 45  # seconds per request; the sandbox egress proxy is slow
 # --------------------------------------------------------------------------
 
 def _get_json(url: str):
-    req = urllib.request.Request(url, headers=HTTP_HEADERS)
-    with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    # One retry: the sandbox egress proxy intermittently stalls a request
+    # past the timeout (observed repeatedly for the HN API), and a single
+    # retry turns most of those into successes.
+    last_exc = None
+    for _attempt in range(2):
+        try:
+            req = urllib.request.Request(url, headers=HTTP_HEADERS)
+            with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            last_exc = exc
+    raise last_exc
 
 
 def _read_watchlist() -> list[str]:
@@ -306,8 +317,10 @@ def main() -> int:
 
             print("[turn 2] follow-up inside the same session")
             result2 = agent.run(
-                "From the brief you just made: which repository had the most "
-                "stars, and how many? Answer in one sentence.",
+                "Now verify one number from the brief with fresh data: use "
+                "fetch_github_repo on 'ollama/ollama' and report its current "
+                "star count, and whether that is higher or lower than the "
+                "count in the brief you saved.",
                 approval_callback=approval_callback,
             )
             print(result2.text)
